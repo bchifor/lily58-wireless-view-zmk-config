@@ -1,0 +1,4 @@
+name: nice-view-dual-battery
+build:
+  settings:
+    board_root: .
