@@ -128,17 +128,15 @@ static void draw_battery_row(lv_obj_t *canvas, lv_coord_t y, const char *label, 
     lv_canvas_draw_rect(canvas, BAR_X + 2, y + 2, fill, BAR_H - 4, &rect_white_dsc);
 
     if (charging) {
-        // The bolt inverts whatever is behind it, so it shows on both the full and the empty part.
-        const int bolt_x = BAR_X + (BAR_W - icon_bolt.w) / 2;
-        for (int row = 0; row < icon_bolt.h; row++) {
-            for (int col = 0; col < icon_bolt.w; col++) {
-                if (icon_pixel(&icon_bolt, col, row)) {
-                    const bool on_fill = bolt_x + col < BAR_X + 2 + fill;
-                    lv_canvas_draw_rect(canvas, bolt_x + col, y + 2 + row, 1, 1,
-                                        on_fill ? &rect_black_dsc : &rect_white_dsc);
-                }
+        // White bolt with a 1 px black outline, so it shows on the full part, on the empty part, and
+        // when the end of the fill runs through it.
+        const lv_coord_t bolt_x = BAR_X + (BAR_W - icon_bolt.w) / 2;
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                draw_icon(canvas, bolt_x + dx, y + 2 + dy, &icon_bolt, &rect_black_dsc);
             }
         }
+        draw_icon(canvas, bolt_x, y + 2, &icon_bolt, &rect_white_dsc);
     }
 }
 

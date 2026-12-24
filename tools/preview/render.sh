@@ -16,7 +16,7 @@ F="-O1 -DLV_CONF_SKIP -DLV_COLOR_DEPTH=1 -DLV_FONT_MONTSERRAT_12=1 -DLV_FONT_MON
 gcc -w $F -c $(find $L/src -name "*.c") $M/util.c $M/bolt.c
 gcc -Wall $F -c sim.c
 gcc *.o -lm -o sim
-./sim 72 1 85 0 0 1 Base  > /out/1
+./sim 50 1 85 0 0 1 Base  > /out/1
 ./sim 64 0  0 0 1 0 Lower > /out/2
 ./sim 40 0 90 0 2 0 Raise > /out/3
 ./sim 90 1 85 1 0 1 Base  > /out/4'
