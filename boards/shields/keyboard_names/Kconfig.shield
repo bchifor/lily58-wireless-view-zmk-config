@@ -1,0 +1,6 @@
+# One small "shield" per keyboard. Each only sets the Bluetooth and USB name, in its .conf file.
+config SHIELD_NAME_LILY58_CHOC
+    def_bool $(shields_list_contains,name_lily58_choc)
+
+config SHIELD_NAME_LILY58_MX
+    def_bool $(shields_list_contains,name_lily58_mx)
