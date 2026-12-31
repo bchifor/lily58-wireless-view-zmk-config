@@ -66,6 +66,10 @@ struct peripheral_battery_status_state {
 #define BAR_FILL_MAX (BAR_W - 4)
 #define RIGHT_BATTERY_Y 17
 
+// Time to charge an empty 110 mAh battery (301230) at the nice!nano's 100 mA, including the slower
+// last part. The keyboard cannot tell when the battery is really full.
+#define FULL_CHARGE_MINUTES 120
+
 #define ART_Y 32
 
 #define CONN_Y (119 - MIDDLE_CANVAS_Y)
@@ -101,12 +105,10 @@ static void draw_icon(lv_obj_t *canvas, lv_coord_t x, lv_coord_t y, const struct
     }
 }
 
-static void draw_battery_row(lv_obj_t *canvas, lv_coord_t y, const char *label, uint8_t level,
-                             bool charging, bool connected) {
+// Draws the label and an empty battery. The callers draw what goes inside it.
+static void draw_battery_outline(lv_obj_t *canvas, lv_coord_t y, const char *label) {
     lv_draw_label_dsc_t label_dsc;
     init_label_dsc(&label_dsc, LVGL_FOREGROUND, &lv_font_montserrat_14, LV_TEXT_ALIGN_LEFT);
-    lv_draw_label_dsc_t label_off;
-    init_label_dsc(&label_off, LVGL_FOREGROUND, &lv_font_montserrat_12, LV_TEXT_ALIGN_CENTER);
     lv_draw_rect_dsc_t rect_black_dsc;
     init_rect_dsc(&rect_black_dsc, LVGL_BACKGROUND);
     lv_draw_rect_dsc_t rect_white_dsc;
@@ -118,26 +120,42 @@ static void draw_battery_row(lv_obj_t *canvas, lv_coord_t y, const char *label, 
     lv_canvas_draw_rect(canvas, BAR_X, y, BAR_W, BAR_H, &rect_white_dsc);
     lv_canvas_draw_rect(canvas, BAR_X + 1, y + 1, BAR_W - 2, BAR_H - 2, &rect_black_dsc);
     lv_canvas_draw_rect(canvas, BAR_X + BAR_W, y + 4, 2, BAR_H - 8, &rect_white_dsc);
+}
 
-    if (!connected) {
-        lv_canvas_draw_text(canvas, BAR_X, y - 1, BAR_W, &label_off, "OFF");
-        return;
-    }
+static void draw_battery_level(lv_obj_t *canvas, lv_coord_t y, uint8_t level) {
+    lv_draw_rect_dsc_t rect_white_dsc;
+    init_rect_dsc(&rect_white_dsc, LVGL_FOREGROUND);
 
     const int fill = MAX((MIN(level, 100) * BAR_FILL_MAX + 50) / 100, 1);
     lv_canvas_draw_rect(canvas, BAR_X + 2, y + 2, fill, BAR_H - 4, &rect_white_dsc);
+}
 
-    if (charging) {
-        // White bolt with a 1 px black outline, so it shows on the full part, on the empty part, and
-        // when the end of the fill runs through it.
-        const lv_coord_t bolt_x = BAR_X + (BAR_W - icon_bolt.w) / 2;
-        for (int dy = -1; dy <= 1; dy++) {
-            for (int dx = -1; dx <= 1; dx++) {
-                draw_icon(canvas, bolt_x + dx, y + 2 + dy, &icon_bolt, &rect_black_dsc);
-            }
-        }
-        draw_icon(canvas, bolt_x, y + 2, &icon_bolt, &rect_white_dsc);
-    }
+static void draw_battery_off(lv_obj_t *canvas, lv_coord_t y) {
+    lv_draw_label_dsc_t label_dsc;
+    init_label_dsc(&label_dsc, LVGL_FOREGROUND, &lv_font_montserrat_12, LV_TEXT_ALIGN_CENTER);
+    lv_canvas_draw_text(canvas, BAR_X, y - 1, BAR_W, &label_dsc, "OFF");
+}
+
+// Bolt + time on USB power as hours:minutes, centered in the battery. The bolt becomes a check mark
+// after FULL_CHARGE_MINUTES.
+static void draw_battery_charging(lv_obj_t *canvas, lv_coord_t y, uint32_t minutes) {
+    lv_draw_label_dsc_t label_dsc;
+    init_label_dsc(&label_dsc, LVGL_FOREGROUND, &lv_font_montserrat_12, LV_TEXT_ALIGN_LEFT);
+    lv_draw_rect_dsc_t rect_white_dsc;
+    init_rect_dsc(&rect_white_dsc, LVGL_FOREGROUND);
+
+    const struct icon *icon = minutes >= FULL_CHARGE_MINUTES ? &icon_check : &icon_bolt;
+    minutes = MIN(minutes, 99 * 60 + 59); // the widest time that fits
+    char text[8];
+    snprintf(text, sizeof(text), "%u:%02u", (unsigned int)(minutes / 60),
+             (unsigned int)(minutes % 60));
+
+    const lv_coord_t text_w =
+        lv_txt_get_width(text, strlen(text), &lv_font_montserrat_12, 0, LV_TEXT_FLAG_NONE);
+    const lv_coord_t text_offset = icon->w + 2;
+    const lv_coord_t x = BAR_X + (BAR_W - text_offset - text_w) / 2;
+    draw_icon(canvas, x, y + 2, icon, &rect_white_dsc);
+    lv_canvas_draw_text(canvas, x + text_offset, y - 1, text_w + 1, &label_dsc, text);
 }
 
 static void draw_top(lv_obj_t *widget, lv_color_t cbuf[], const struct status_state *state) {
@@ -151,13 +169,23 @@ static void draw_top(lv_obj_t *widget, lv_color_t cbuf[], const struct status_st
     // Fill background
     lv_canvas_draw_rect(canvas, 0, 0, CANVAS_SIZE, CANVAS_SIZE, &rect_black_dsc);
 
-    // Left (this) half: always "connected", shows the bolt while USB-powered
-    draw_battery_row(canvas, 0, "L", state->battery, state->charging, true);
+    // Left (this) half. On USB power the charger raises the battery voltage, so the level ZMK
+    // calculates from it is too high. Show the time on USB power instead.
+    draw_battery_outline(canvas, 0, "L");
+    if (state->charging) {
+        draw_battery_charging(canvas, 0, state->charging_minutes);
+    } else {
+        draw_battery_level(canvas, 0, state->battery);
+    }
 
     // Right half: ZMK reports 0 while it is disconnected (or has not reported yet).
     // Its charging state is not sent to the central, so no bolt.
-    draw_battery_row(canvas, RIGHT_BATTERY_Y, "R", state->peripheral_battery, false,
-                     state->peripheral_battery > 0);
+    draw_battery_outline(canvas, RIGHT_BATTERY_Y, "R");
+    if (state->peripheral_battery > 0) {
+        draw_battery_level(canvas, RIGHT_BATTERY_Y, state->peripheral_battery);
+    } else {
+        draw_battery_off(canvas, RIGHT_BATTERY_Y);
+    }
 
     draw_icon(canvas, (CANVAS_SIZE - icon_art.w) / 2, ART_Y, &icon_art, &rect_white_dsc);
 
@@ -254,10 +282,43 @@ static void draw_bottom(lv_obj_t *widget, lv_color_t cbuf[], const struct status
     rotate_canvas(canvas, cbuf);
 }
 
+#if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
+// Used only from the display work queue, like all drawing.
+static int64_t charging_since;
+static bool was_charging;
+static lv_timer_t *charging_timer; // redraws the time once a minute, paused on battery power
+
+static void charging_timer_cb(lv_timer_t *timer) {
+    struct zmk_widget_status *widget;
+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+        widget->state.charging_minutes = (k_uptime_get() - charging_since) / 60000;
+        draw_top(widget->obj, widget->cbuf, &widget->state);
+    }
+}
+
+static void track_charging(bool charging) {
+    if (charging == was_charging) {
+        return;
+    }
+    was_charging = charging;
+
+    if (charging) {
+        charging_since = k_uptime_get();
+        lv_timer_reset(charging_timer);
+        lv_timer_resume(charging_timer);
+    } else {
+        lv_timer_pause(charging_timer);
+    }
+}
+#endif /* IS_ENABLED(CONFIG_USB_DEVICE_STACK) */
+
 static void set_battery_status(struct zmk_widget_status *widget,
                                struct battery_status_state state) {
 #if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
     widget->state.charging = state.usb_present;
+    if (state.usb_present) {
+        widget->state.charging_minutes = (k_uptime_get() - charging_since) / 60000;
+    }
 #endif /* IS_ENABLED(CONFIG_USB_DEVICE_STACK) */
 
     widget->state.battery = state.level;
@@ -266,6 +327,10 @@ static void set_battery_status(struct zmk_widget_status *widget,
 }
 
 static void battery_status_update_cb(struct battery_status_state state) {
+#if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
+    track_charging(state.usb_present);
+#endif /* IS_ENABLED(CONFIG_USB_DEVICE_STACK) */
+
     struct zmk_widget_status *widget;
     SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) { set_battery_status(widget, state); }
 }
@@ -406,6 +471,12 @@ int zmk_widget_status_init(struct zmk_widget_status *widget, lv_obj_t *parent) {
     lv_canvas_set_buffer(bottom, widget->cbuf3, CANVAS_SIZE, CANVAS_SIZE, LV_IMG_CF_TRUE_COLOR);
 
     sys_slist_append(&widgets, &widget->node);
+#if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
+    if (charging_timer == NULL) {
+        charging_timer = lv_timer_create(charging_timer_cb, 60000, NULL);
+        lv_timer_pause(charging_timer);
+    }
+#endif /* IS_ENABLED(CONFIG_USB_DEVICE_STACK) */
     widget_battery_status_init();
     widget_output_status_init();
     widget_layer_status_init();

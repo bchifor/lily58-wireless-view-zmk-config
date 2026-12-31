@@ -31,6 +31,8 @@ struct status_state {
     const char *layer_label;
     // Battery level of the right (peripheral) half. 0 means "not connected / unknown".
     uint8_t peripheral_battery;
+    // Whole minutes since USB power was connected. Only meaningful while charging is true.
+    uint32_t charging_minutes;
 #else
     bool connected;
 #endif

@@ -28,6 +28,19 @@ static const uint8_t icon_bolt_data[] = {
 };
 static const struct icon icon_bolt = {6, 8, icon_bolt_data};
 
+// check mark: on USB power long enough for a full charge
+static const uint8_t icon_check_data[] = {
+    0x00, // ........
+    0x03, // ......##
+    0x06, // .....##.
+    0x8c, // #...##..
+    0xd8, // ##.##...
+    0x70, // .###....
+    0x20, // ..#.....
+    0x00, // ........
+};
+static const struct icon icon_check = {8, 8, icon_check_data};
+
 // Bluetooth: connected
 static const uint8_t icon_bluetooth_data[] = {
     0x06, 0x00, // .....##....

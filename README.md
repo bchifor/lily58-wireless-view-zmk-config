@@ -7,7 +7,9 @@ ZMK `v0.3` firmware for a Lily58 Wireless with two nice!nano v2 boards and a nic
 
 ## Left screen, top to bottom
 
-- **L / R:** battery level of each half. A bolt means the left half has USB power. `OFF` means the
+- **L / R:** battery level of each half. While the left half has USB power, it shows a bolt and the time
+  since you plugged it in (hours:minutes) instead of a level. The bolt becomes a check mark after 2 hours,
+  about the time an empty 110 mAh battery needs. `OFF` means the
   right half is not connected.
 - **Picture:** `icon_art` in `boards/shields/nice_view_dual_battery/widgets/icons.h`.
 - **Connection:** Bluetooth = connected, cross = paired but not connected, plus = empty profile
